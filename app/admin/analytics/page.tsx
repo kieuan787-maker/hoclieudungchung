@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useState } from "react";
 import SearchableSelect from "@/components/SearchableSelect";
 import FeedbackComposer from "@/components/FeedbackComposer";
+import { MathText } from "@/components/Katex";
 interface Bucket { name: string; total: number; wrong: number; blank: number; wrongRate: number }
 interface Student { name:string; className:string; attempts:number; avgScore:number|null; tabExits:number; chapters:Bucket[]; levels:Bucket[]; weakChapters:Bucket[]; weakLevel:Bucket|null; group?:string }
 interface Pair { student:string; className:string; chapter:string; wrongRate:number; tutor:string; tutorCorrectRate:number; tutorGroup?:string; reason:string }
 interface Data { sourceExams?: { title: string; attempts: number }[]; students?:Student[]; pairs?:Pair[]; attempts: number; totalAnswers: number; overallWrongRate: number; chapters: Bucket[]; levels: Bucket[]; types: Bucket[]; questions: { examTitle: string; part: string; num: number; chapter: string; level: string; text: string; total: number; wrong: number; wrongRate: number }[]; recommendations: string[]; classes: { id: number; name: string }[]; exams: { id: number; title: string }[]; tabFlags: { studentName: string; className: string; examTitle: string; count: number }[] }
 function Table({ title, rows }: { title: string; rows: Bucket[] }) {
-  return <div className="card"><h2>{title}</h2><table><thead><tr><th>Nội dung</th><th>Lượt trả lời</th><th>Sai</th><th>Bỏ trống</th><th>Tỉ lệ sai</th></tr></thead>
-  <tbody>{rows.map(r => <tr key={r.name}><td>{r.name}</td><td>{r.total}</td><td>{r.wrong}</td><td>{r.blank}</td><td><strong style={{ color: r.wrongRate >= 60 ? "#dc2626" : r.wrongRate >= 40 ? "#d97706" : undefined }}>{r.wrongRate}%</strong></td></tr>)}</tbody></table></div>;
+  return <div className="card"><h2>{title}</h2><table className="tbl"><thead><tr><th style={{minWidth:280}}>Nội dung</th><th style={{textAlign:"right",whiteSpace:"nowrap"}}>Lượt trả lời</th><th style={{textAlign:"right"}}>Sai</th><th style={{textAlign:"right",whiteSpace:"nowrap"}}>Bỏ trống</th><th style={{textAlign:"right",whiteSpace:"nowrap"}}>Tỉ lệ sai</th></tr></thead>
+  <tbody>{rows.map(r => <tr key={r.name}><td>{r.name}</td><td style={{textAlign:"right"}}>{r.total}</td><td style={{textAlign:"right"}}>{r.wrong}</td><td style={{textAlign:"right"}}>{r.blank}</td><td style={{textAlign:"right"}}><strong style={{ color: r.wrongRate >= 60 ? "#dc2626" : r.wrongRate >= 40 ? "#d97706" : undefined }}>{r.wrongRate}%</strong></td></tr>)}</tbody></table></div>;
 }
 export default function AnalyticsPage() {
   const [sel, setSel] = useState<Student|null>(null); const [data, setData] = useState<Data | null>(null); const [classId, setClassId] = useState(""); const [examId, setExamId] = useState(""); const [err, setErr] = useState("");
@@ -36,7 +37,7 @@ export default function AnalyticsPage() {
       <Table title="Sai nhiều theo mức độ" rows={data.levels} />
       <Table title="Sai nhiều theo dạng câu" rows={data.types} />
       <div className="card"><h2>Câu sai nhiều nhất</h2><table><thead><tr><th>Câu</th><th>Chương</th><th>Mức</th><th>Sai/Tổng</th><th>Tỉ lệ</th></tr></thead>
-        <tbody>{data.questions.map((q, i) => <tr key={i}><td>{q.part} câu {q.num} — {q.text}</td><td>{q.chapter}</td><td>{q.level}</td><td>{q.wrong}/{q.total}</td><td><strong>{q.wrongRate}%</strong></td></tr>)}</tbody></table></div>
+        <tbody>{data.questions.map((q, i) => <tr key={i}><td><strong>{q.part} câu {q.num}</strong> — <MathText text={q.text} /></td><td>{q.chapter}</td><td>{q.level}</td><td>{q.wrong}/{q.total}</td><td><strong>{q.wrongRate}%</strong></td></tr>)}</tbody></table></div>
       
       <div className="card"><h2>👤 Thống kê từng học sinh</h2>
         <p>Bấm tên học sinh để xem nội dung cần ôn và bạn kèm đề xuất. Chỉ giáo viên đăng nhập mới thấy bảng này.</p>

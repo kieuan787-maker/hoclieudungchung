@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { getSession } from "@/lib/auth";
 import { getDb, isDbConfigured } from "@/lib/db";
-import { classes, exams, rooms, submissions } from "@/lib/db/schema";
+import { classes, exams, rooms, students, submissions } from "@/lib/db/schema";
 import { scoreSubmission } from "@/lib/scoring";
 import { fmtDateTimeVN, fmtDurationSeconds } from "@/lib/exam-window";
 import ResultsExamPicker from "@/components/ResultsExamPicker";
@@ -26,12 +26,15 @@ function round2(n: number): number {
 export default async function ResultsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ examId?: string }>;
+  searchParams: Promise<{ examId?: string; classId?: string; status?: string; q?: string }>;
 }) {
   const session = await getSession();
   if (!session) redirect("/login");
 
-  const { examId: examIdParam } = await searchParams;
+  const { examId: examIdParam, classId: classIdParam, status: statusParam, q: qParam } = await searchParams;
+  const filterClassId = classIdParam ? Number(classIdParam) : null;
+  const filterStatus = statusParam === "missing" || statusParam === "done" ? statusParam : "all";
+  const filterQ = (qParam || "").trim().toLowerCase();
   const selectedExamId = examIdParam ? Number(examIdParam) : null;
 
   if (!isDbConfigured()) {
@@ -55,8 +58,32 @@ export default async function ResultsPage({
       ? myExams.find((e) => e.id === selectedExamId) ?? null
       : null;
 
+  // Chọn nhanh: lớp trước, rồi các đề lớp đó đã được giao/đã làm.
+  const pickerClasses = await db.select({ id: classes.id, name: classes.name }).from(classes).where(eq(classes.teacherId, session.id));
+  const allRooms = myExams.length
+    ? await db.select({ id: rooms.id, examId: rooms.examId, classId: rooms.classId }).from(rooms).where(inArray(rooms.examId, myExams.map((e) => e.id)))
+    : [];
+  const pickerRooms = filterClassId ? allRooms.filter((r) => r.classId === filterClassId) : allRooms;
+  const pickerSubs = pickerRooms.length
+    ? await db.select({ roomId: submissions.roomId, studentName: submissions.studentName }).from(submissions).where(and(inArray(submissions.roomId, pickerRooms.map((r) => r.id)), isNotNull(submissions.submittedAt)))
+    : [];
+  const roomExam = new Map(pickerRooms.map((r) => [r.id, r.examId]));
+  const doneByExam = new Map<number, Set<string>>();
+  for (const x of pickerSubs) {
+    const eid = roomExam.get(x.roomId); if (!eid) continue;
+    if (!doneByExam.has(eid)) doneByExam.set(eid, new Set());
+    doneByExam.get(eid)!.add(x.studentName.trim().toLowerCase());
+  }
+  const assignedExamIds = new Set(pickerRooms.map((r) => r.examId));
+  const quickExams = myExams
+    .filter((e) => assignedExamIds.has(e.id) && (doneByExam.get(e.id)?.size ?? 0) > 0)
+    .map((e) => ({ ...e, done: doneByExam.get(e.id)?.size ?? 0 }))
+    .sort((a, b) => b.done - a.done || a.title.localeCompare(b.title, "vi"));
+
   // Bài nộp của đề đã chọn (mọi phòng của đề).
   let roomList: { id: number; name: string }[] = [];
+  let classOptions: { id: number; name: string; done: number; missing: number }[] = [];
+  let missingRows: { studentName: string; className: string }[] = [];
   let tableRows: {
     id: number;
     studentName: string;
@@ -74,7 +101,7 @@ export default async function ResultsPage({
 
   if (selectedExam) {
     const [examRooms, myClasses, partsRows] = await Promise.all([
-      db.select({ id: rooms.id, name: rooms.name }).from(rooms).where(eq(rooms.examId, selectedExam.id)),
+      db.select({ id: rooms.id, name: rooms.name, classId: rooms.classId }).from(rooms).where(eq(rooms.examId, selectedExam.id)),
       db.select({ id: classes.id, name: classes.name }).from(classes).where(eq(classes.teacherId, session.id)),
       db.select({ parts: exams.parts }).from(exams).where(eq(exams.id, selectedExam.id)).limit(1),
     ]);
@@ -125,6 +152,32 @@ export default async function ResultsPage({
     tableRows.sort(
       (a, b) => b.submittedAt.getTime() - a.submittedAt.getTime()
     );
+    // Học sinh chưa làm: danh sách lớp được giao đề trừ em đã nộp.
+    const assignedClassIds = [...new Set(examRooms.map((r) => r.classId))];
+    const roster = assignedClassIds.length
+      ? await db.select({ name: students.name, classId: students.classId }).from(students).where(inArray(students.classId, assignedClassIds))
+      : [];
+    const norm = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().trim().replace(/\s+/g, " ");
+    const doneKeys = new Set(subs.map((x) => `${x.classId}|${norm(x.studentName)}`));
+    const allMissing = roster
+      .filter((st) => !doneKeys.has(`${st.classId}|${norm(st.name)}`))
+      .map((st) => ({ studentName: st.name, className: classMap.get(st.classId) ?? "", classId: st.classId }))
+      .sort((a, b) => a.className.localeCompare(b.className) || a.studentName.localeCompare(b.studentName, "vi"));
+    classOptions = assignedClassIds.map((cid) => ({
+      id: cid,
+      name: classMap.get(cid) ?? "",
+      done: new Set(subs.filter((x) => x.classId === cid).map((x) => norm(x.studentName))).size,
+      missing: allMissing.filter((x) => x.classId === cid).length,
+    })).sort((a, b) => a.name.localeCompare(b.name));
+    if (filterClassId) {
+      tableRows = tableRows.filter((r) => r.className === (classMap.get(filterClassId) ?? ""));
+    }
+    if (filterQ) {
+      tableRows = tableRows.filter((r) => norm(r.studentName).includes(norm(filterQ)));
+    }
+    missingRows = allMissing
+      .filter((r) => !filterClassId || r.classId === filterClassId)
+      .filter((r) => !filterQ || norm(r.studentName).includes(norm(filterQ)));
   }
 
   const totals = tableRows
@@ -146,8 +199,20 @@ export default async function ResultsPage({
       <h1>Kết quả &amp; Chấm điểm</h1>
 
       <div className="card">
+        <form method="get" style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "end", marginBottom: "0.75rem" }}>
+          <label>
+            1. Chọn lớp
+            <select name="classId" className="select" defaultValue={filterClassId ? String(filterClassId) : ""}>
+              <option value="">Tất cả các lớp</option>
+              {pickerClasses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <button className="btn" type="submit">Xem đề của lớp</button>
+        </form>
+        <p><strong>2. Chọn đề lớp đã làm:</strong></p>
         <ResultsExamPicker
-          exams={myExams.map((e) => ({ id: e.id, title: e.title, subject: e.subject, grade: e.grade }))}
+          exams={quickExams.map((e) => ({ id: e.id, title: e.title, subject: e.subject, grade: e.grade, done: e.done }))}
+          classId={filterClassId ? String(filterClassId) : ""}
           selectedExamId={selectedExam ? String(selectedExam.id) : ""}
         />
         {myExams.length === 0 && (
@@ -207,9 +272,35 @@ export default async function ResultsPage({
             >
               Xuất Excel
             </a>
+            <form method="get" style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.75rem", alignItems: "end" }}>
+              <input type="hidden" name="examId" value={selectedExam.id} />
+              <label>
+                Lọc theo lớp
+                <select name="classId" className="select" defaultValue={filterClassId ? String(filterClassId) : ""}>
+                  <option value="">Tất cả các lớp</option>
+                  {classOptions.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name} (đã làm {c.done} · chưa làm {c.missing})</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Trạng thái
+                <select name="status" className="select" defaultValue={filterStatus}>
+                  <option value="all">Tất cả</option>
+                  <option value="done">Đã làm</option>
+                  <option value="missing">Chưa kiểm tra</option>
+                </select>
+              </label>
+              <label>
+                Tìm học sinh
+                <input name="q" className="input" defaultValue={qParam || ""} placeholder="Gõ tên học sinh" />
+              </label>
+              <button className="btn" type="submit">Lọc</button>
+              <a className="btn" href={`/admin/results?examId=${selectedExam.id}`}>Bỏ lọc</a>
+            </form>
           </div>
 
-          {tableRows.length === 0 ? (
+          {filterStatus === "missing" ? null : tableRows.length === 0 ? (
             <p className="alert alert-info">Chưa có dữ liệu kết quả.</p>
           ) : (
             <div className="card">
@@ -261,6 +352,27 @@ export default async function ResultsPage({
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {filterStatus !== "done" && (
+            <div className="card">
+              <h2>Chưa kiểm tra ({missingRows.length} em)</h2>
+              {missingRows.length === 0 ? (
+                <p className="alert alert-ok">Tất cả học sinh được giao đề đã làm bài.</p>
+              ) : (
+                <table className="tbl">
+                  <thead><tr><th>Học sinh</th><th>Lớp</th><th>Trạng thái</th></tr></thead>
+                  <tbody>
+                    {missingRows.map((r, i) => (
+                      <tr key={`${r.className}-${r.studentName}-${i}`}>
+                        <td>{r.studentName}</td>
+                        <td>{r.className}</td>
+                        <td><span className="badge badge-yellow">Chưa kiểm tra</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           )}
         </>
