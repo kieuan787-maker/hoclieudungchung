@@ -8,7 +8,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { fmtDateTimeVN, maxAttemptsLabel } from "@/lib/exam-window";
 import InstallGuide from "@/components/InstallGuide";
-import PushButton from "@/components/PushButton";
 
 interface OpenRoom {
   code: string;
@@ -96,7 +95,6 @@ export default function PinEntry() {
           </select>
           <InstallGuide />
         </div>
-        {studentId > 0 && <PushButton pin={pin} studentId={studentId} />}
         {!studentId && <p className="alert alert-warn">Em chọn tên của mình ở ô trên để xem bài làm của em, Cây Hạnh Phúc, nhận xét của thầy và đề ôn luyện của riêng em nhé.</p>}
         <Link href="/tu-hoc" onClick={(e) => { if (!studentId) { e.preventDefault(); alert("Em chọn tên của mình trước nhé!"); } else saveSession(studentId); }} style={{ display: "block", textDecoration: "none", textAlign: "center", padding: "1rem", marginBottom: "0.75rem", borderRadius: "14px", background: "#14532d", color: "#fff", fontSize: "1.15rem", fontWeight: 800 }}>🎓 TỰ HỌC HK2 — Video + tài liệu + luyện nhanh</Link>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: "0.6rem", marginBottom: "1rem" }}>
