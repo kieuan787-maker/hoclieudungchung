@@ -36,6 +36,8 @@ export default function PinEntry() {
   function saveSession(id: number) {
     sessionStorage.setItem("pts-feedback-pin", pin);
     sessionStorage.setItem("pts-feedback-student", String(id));
+    const me = roster.find((s) => s.id === id);
+    if (me) sessionStorage.setItem("pts-feedback-name", `${me.stt}. ${me.name}`);
   }
 
   async function chooseStudent(id: number) {
@@ -122,10 +124,10 @@ export default function PinEntry() {
             <div style={{ fontSize: "2rem" }}>🎓</div><strong>Tự học HK2</strong>
             <div className="muted" style={{ fontSize: "0.85rem" }}>Video + tài liệu + luyện nhanh</div>
           </Link>
-          <a className="card" href="https://videotuongtachk2.vercel.app/" onClick={(e) => { if (!studentId) { e.preventDefault(); alert("Em chọn tên của mình trước nhé!"); } else saveSession(studentId); }} style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
+          <Link className="card" href="/video-tuong-tac" onClick={(e) => { if (!studentId) { e.preventDefault(); alert("Em chọn tên của mình trước nhé!"); } else saveSession(studentId); }} style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
             <div style={{ fontSize: "2rem" }}>🎬</div><strong>Video tương tác</strong>
-            <div className="muted" style={{ fontSize: "0.85rem" }}>13 video HK2, trả lời câu hỏi</div>
-          </a>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>13 video HK2, thầy ghi kết quả học của em</div>
+          </Link>
         </div>
         <h3 id="phong-thi-mo">📝 Làm bài thi — phòng thi của lớp {className}</h3>
         {rooms.length === 0 ? (

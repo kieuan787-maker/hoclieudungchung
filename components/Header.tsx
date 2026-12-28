@@ -40,6 +40,7 @@ export default async function Header() {
             { href: "/admin/cay-hanh-phuc", label: "Cây Hạnh Phúc", icon: "🌳" },
             { href: "/admin/analytics", label: "Thống kê nội dung sai", icon: "📊" },
             { href: "/admin/feedback", label: "Phản hồi học sinh", icon: "💬" },
+            { href: "/admin/video-hk2", label: "Thống kê video HK2", icon: "🎬" },
           ],
         },
         ...(eco
